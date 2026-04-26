@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>楞次定律互动模拟器 | Lenz's Law</title>
+    <style>
+        :root {
+            --bg-dark: #0b1121;
+            --panel-bg: rgba(15, 23, 42, 0.8);
+            --primary: #38bdf8;
+            --danger: #ef4444;
+            --success: #22c55e;
+            --text-main: #f8fafc;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; }
+        body {
+            background: var(--bg-dark);
+            color: var(--text-main);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        header {
+            padding: 15px 30px;
+            background: rgba(2, 6, 23, 0.9);
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        h1 { font-size: 1.4rem; font-weight: 600; letter-spacing: 1px; }
+        
+        .main-content {
+            display: flex;
+            flex: 1;
+            padding: 20px;
+            gap: 20px;
+        }
+        
+        .controls {
+            width: 320px;
+            background: var(--panel-bg);
+            border-radius: 12px;
+            padding: 20px;
+            border: 1px solid rgba(255,255,255,0.05);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            z-index: 10;
+            overflow-y: auto;
+            box-shadow: 5px 0 20px rgba(0,0,0,0.3);
+        }
+        
+        .control-card {
+            background: rgba(0,0,0,0.3);
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+        .control-card h3 { font-size: 1rem; margin-bottom: 12px; color: var(--primary); }
+        
+        button {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 8px;
+            border-radius: 6px;
+            border: 1px solid rgba(255,255,255,0.1);
+            background: rgba(255,255,255,0.05);
+            color: white;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        button:last-child { margin-bottom: 0; }
+        button:hover { background: rgba(255,255,255,0.1); }
+        
+        .slider-container { margin-top: 15px; }
+        .slider-container label { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 0.85rem; color: #cbd5e1; }
+        input[type="range"] { width: 100%; cursor: pointer; accent-color: var(--primary); }
+
+        .canvas-container {
+            flex: 1;
+            background: radial-gradient(circle at center, #162032 0%, var(--bg-dark) 100%);
+            border-radius: 12px;
+            border: 1px solid rgba(255,255,255,0.05);
+            position: relative;
+            overflow: hidden;
+            box-shadow: inset 0 0 50px rgba(0,0,0,0.5);
+        }
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            cursor: grab;
+        }
+        canvas:active { cursor: grabbing; }
+
+        .instruction {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.6);
+            padding: 8px 16px;
+            border-radius: 20px;
+            color: rgba(255,255,255,0.8);
+            font-size: 0.9rem;
+            pointer-events: none;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>🧲 Lenz's Law simulator</h1>
+    </header>
+
+    <div class="main-content">
+        <div class="controls">
+            <div class="control-card">
+                <h3>⚙️ Controls</h3>
+                <button id="togglePolarityBtn">🔄 Switch polarity </button>
+                <div class="slider-container">
+                    <label><span>Strength</span> <span id="dragVal">50%</span></label>
+                    <input type="range" id="forceMultiplier" min="0" max="100" value="50">
+                </div>
+            </div>
+
+            <div class="control-card">
+                <h3>👁️ Options</h3>
+                <button id="toggleCurrentBtn">👁️ Hide induce current (Arrows)</button>
+                <button id="toggleCoilPolesBtn">👁️ Hide polarity</button>
+            </div>
+
+            <div class="control-card">
+                <h3>📊 Real-time Data</h3>
+                <p style="margin-bottom: 8px; font-size: 0.9rem;"> Induced EMF: <span id="emfVal" style="color:var(--primary); font-weight:bold; float:right;">0.00</span></p>
+                <p style="font-size: 0.9rem;">Magnet speed (v): <span id="velVal" style="color:#fbbf24; font-weight:bold; float:right;">0.00</span></p>
+            </div>
+            
+            <div style="margin-top: auto; font-size: 0.8rem; color: #64748b; line-height: 1.5;">
+                💡 <b>提示：</b><br>
+                You can hide the induced current to test your understanding！
+            </div>
+        </div>
+
+        <div class="canvas-container" id="canvasWrapper">
+            <div class="instruction">🖐️ Drag the magnet</div>
+            <canvas id="simCanvas"></canvas>
+        </div>
+    </div>
+
+<script>
+    const canvas = document.getElementById('simCanvas');
+    const ctx = canvas.getContext('2d');
+    const wrapper = document.getElementById('canvasWrapper');
+
+    const toggleBtn = document.getElementById('togglePolarityBtn');
+    const forceSlider = document.getElementById('forceMultiplier');
+    const dragVal = document.getElementById('dragVal');
+    const emfVal = document.getElementById('emfVal');
+    const velVal = document.getElementById('velVal');
+    
+    const toggleCurrentBtn = document.getElementById('toggleCurrentBtn');
+    const toggleCoilPolesBtn = document.getElementById('toggleCoilPolesBtn');
+
+    // State
+    const state = {
+        width: 0, height: 0,
+        polarity: 1, // 1 = N on right, -1 = S on right
+        coilX: 0,
+        
+        magnet: { x: 200, v: 0 },
+        mouse: { x: 200, isDragging: false },
+        
+        lenzMultiplier: 50,
+        emf: 0,
+        smoothEmf: 0,
+        
+        showCurrent: true,
+        showCoilPoles: true
+    };
+
+    function resize() {
+        state.width = wrapper.clientWidth;
+        state.height = wrapper.clientHeight;
+        canvas.width = state.width;
+        canvas.height = state.height;
+        state.coilX = state.width * 0.65; // Shifted slightly left for better balance
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // UI Listeners
+    toggleBtn.addEventListener('click', () => {
+        state.polarity *= -1;
+        toggleBtn.innerText = `🔄 Switch polarity (${state.polarity === 1 ? 'N' : 'S'})`;
+    });
+    forceSlider.addEventListener('input', (e) => { 
+        state.lenzMultiplier = parseFloat(e.target.value); 
+        dragVal.innerText = `${state.lenzMultiplier}%`;
+    });
+    toggleCurrentBtn.addEventListener('click', () => {
+        state.showCurrent = !state.showCurrent;
+        toggleCurrentBtn.innerText = state.showCurrent ? '👁️ Hide induced current' : '🙈 Show induced current';
+    });
+    toggleCoilPolesBtn.addEventListener('click', () => {
+        state.showCoilPoles = !state.showCoilPoles;
+        toggleCoilPolesBtn.innerText = state.showCoilPoles ? '👁️ Hide polarity' : '🙈 Show polarity';
+    });
+
+    // Mouse Interaction
+    canvas.addEventListener('mousedown', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        if (Math.abs(mx - state.magnet.x) < 80 && Math.abs(my - state.height/2) < 40) {
+            state.mouse.isDragging = true;
+            state.mouse.x = mx;
+        }
+    });
+    window.addEventListener('mousemove', (e) => {
+        if (!state.mouse.isDragging) return;
+        const rect = canvas.getBoundingClientRect();
+        state.mouse.x = Math.max(50, Math.min(state.width - 50, e.clientX - rect.left));
+    });
+    window.addEventListener('mouseup', () => { state.mouse.isDragging = false; });
+    window.addEventListener('mouseleave', () => { state.mouse.isDragging = false; });
+
+    // Physics Engine 
+    function updatePhysics() {
+        const w = 130; 
+        const coilLeft = state.coilX - 100;
+        const coilRight = state.coilX + 100;
+        
+        const dPhi_dx = Math.exp(-Math.pow((state.magnet.x - coilLeft)/w, 2)) - Math.exp(-Math.pow((state.magnet.x - coilRight)/w, 2));
+
+        let v_ideal = 0;
+        if (state.mouse.isDragging) {
+            v_ideal = (state.mouse.x - state.magnet.x) * 0.15; 
+        }
+
+        const drag_C = Math.pow(dPhi_dx, 2) * (state.lenzMultiplier * 1.2);
+        
+        state.magnet.v = v_ideal / (1 + drag_C);
+        state.magnet.x += state.magnet.v;
+
+        state.emf = -dPhi_dx * state.magnet.v * state.polarity * 10;
+
+        state.smoothEmf += (state.emf - state.smoothEmf) * 0.2;
+        if (Math.abs(state.smoothEmf) < 0.05) state.smoothEmf = 0;
+
+        emfVal.innerText = state.smoothEmf.toFixed(2);
+        velVal.innerText = state.magnet.v.toFixed(2);
+    }
+
+    // Helper to draw insulated wires with rounded corners
+    function drawWire(pathFn) {
+        // Outer Casing
+        ctx.lineWidth = 8;
+        ctx.strokeStyle = '#1e293b';
+        ctx.beginPath();
+        pathFn();
+        ctx.stroke();
+        
+        // Inner Copper Core
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#fbbf24';
+        ctx.beginPath();
+        pathFn();
+        ctx.stroke();
+    }
+
+    function draw() {
+        updatePhysics();
+        ctx.clearRect(0, 0, state.width, state.height);
+
+        // --- 0. Draw Blueprint Grid ---
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
+        ctx.lineWidth = 1;
+        for(let x = 0; x < state.width; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, state.height); ctx.stroke(); }
+        for(let y = 0; y < state.height; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(state.width, y); ctx.stroke(); }
+
+        const midY = state.height / 2;
+        const coilLeft = state.coilX - 100;
+        const coilRight = state.coilX + 100;
+        const mx = state.magnet.x;
+
+        // Galvanometer Position
+        const gx = 180;
+        const gy = 140;
+        const bottomY = state.height - 80;
+
+        // --- 1. Draw Wires (Insulated with rounded corners) ---
+        // Right Wire Path
+        drawWire(() => {
+            ctx.moveTo(coilRight, midY - 45);
+            ctx.arcTo(coilRight, gy, gx + 65, gy, 20);
+            ctx.lineTo(gx + 65, gy);
+        });
+
+        // Left Wire Path
+        drawWire(() => {
+            ctx.moveTo(coilLeft, midY + 45);
+            ctx.arcTo(coilLeft, bottomY, gx, bottomY, 20);
+            ctx.arcTo(gx, bottomY, gx, gy + 65, 20);
+            ctx.lineTo(gx, gy + 65);
+        });
+
+        // --- 2. Draw Galvanometer (Detailed Dial) ---
+        ctx.save();
+        ctx.translate(gx, gy);
+        
+        // Bezel Shadow
+        ctx.shadowBlur = 20; ctx.shadowColor = 'rgba(0,0,0,0.6)';
+        ctx.beginPath(); ctx.arc(0, 0, 65, 0, Math.PI*2);
+        ctx.fillStyle = '#1e293b'; ctx.fill();
+        ctx.shadowBlur = 0;
+
+        // Bezel Edge
+        ctx.lineWidth = 4; ctx.strokeStyle = '#475569'; ctx.stroke();
+        
+        // Inner Dial (Glass reflection feel)
+        const dialGrad = ctx.createRadialGradient(0, -20, 10, 0, 0, 60);
+        dialGrad.addColorStop(0, '#1e293b');
+        dialGrad.addColorStop(1, '#020617');
+        ctx.beginPath(); ctx.arc(0, 0, 55, 0, Math.PI*2);
+        ctx.fillStyle = dialGrad; ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = '#38bdf8'; ctx.stroke();
+        
+        // Ticks
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 2;
+        for(let angle = -Math.PI/2.5; angle <= Math.PI/2.5 + 0.01; angle += Math.PI/10) {
+            ctx.save();
+            ctx.rotate(angle);
+            ctx.beginPath(); ctx.moveTo(0, -42); ctx.lineTo(0, -52); ctx.stroke();
+            ctx.restore();
+        }
+        
+        // Label & Digital Readout
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 18px Arial'; ctx.textAlign = 'center';
+        ctx.fillText('G', 0, 20);
+        
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.1)';
+        ctx.fillRect(-25, 30, 50, 18);
+        ctx.fillStyle = '#38bdf8'; ctx.font = '12px monospace';
+        ctx.fillText(Math.abs(state.smoothEmf).toFixed(1), 0, 43);
+
+        // Needle
+        ctx.rotate(Math.max(-Math.PI/2.5, Math.min(Math.PI/2.5, state.smoothEmf * 0.2)));
+        ctx.beginPath(); ctx.moveTo(0, 10); ctx.lineTo(0, -48);
+        ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+        ctx.shadowBlur = 8; ctx.shadowColor = 'rgba(239, 68, 68, 0.8)';
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        
+        // Center Pin
+        ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI*2);
+        ctx.fillStyle = '#cbd5e1'; ctx.fill();
+        ctx.restore();
+
+        // --- 3. Draw Back Coils ---
+        ctx.lineWidth = 5;
+        for(let i = coilLeft; i <= coilRight; i += 20) {
+            ctx.strokeStyle = '#92400e'; 
+            ctx.beginPath(); ctx.ellipse(i, midY, 15, 45, 0, Math.PI/2, Math.PI*1.5); ctx.stroke();
+        }
+
+        // --- 4. Calculate Twinkle States ---
+        let twinkleMagLeft = false;
+        let twinkleMagRight = false;
+        let twinkleVal = 1;
+        const distLeft = Math.abs(mx - coilLeft);
+        const distRight = Math.abs(mx - coilRight);
+
+        if (Math.abs(state.smoothEmf) > 0.1) {
+            twinkleVal = 0.3 + 0.7 * Math.abs(Math.sin(Date.now() / 100));
+            const activeCoilX = (distLeft < distRight) ? coilLeft : coilRight;
+            const distMagLeft = Math.abs((mx - 25) - activeCoilX);
+            const distMagRight = Math.abs((mx + 25) - activeCoilX);
+            if (distMagLeft < distMagRight) twinkleMagLeft = true;
+            else twinkleMagRight = true;
+        }
+
+        // --- 5. Draw Magnet & Mouse Indicator ---
+        if (state.mouse.isDragging && Math.abs(state.mouse.x - mx) > 5) {
+            ctx.strokeStyle = 'rgba(239, 68, 68, 0.8)'; 
+            ctx.lineWidth = 3;
+            ctx.setLineDash([6, 6]);
+            ctx.beginPath(); ctx.moveTo(mx, midY); ctx.lineTo(state.mouse.x, midY); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.beginPath(); ctx.arc(state.mouse.x, midY, 7, 0, Math.PI*2);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.9)'; ctx.fill();
+            ctx.lineWidth = 1;
+        }
+
+        // Magnet Body (With 3D Gradient)
+        ctx.shadowBlur = 15; ctx.shadowColor = 'rgba(0,0,0,0.8)';
+        
+        const magGradLeft = ctx.createLinearGradient(mx - 50, midY - 20, mx - 50, midY + 20);
+        magGradLeft.addColorStop(0, state.polarity === 1 ? '#60a5fa' : '#f87171');
+        magGradLeft.addColorStop(1, state.polarity === 1 ? '#2563eb' : '#dc2626');
+        ctx.fillStyle = magGradLeft;
+        ctx.fillRect(mx - 50, midY - 20, 50, 40);
+        
+        const magGradRight = ctx.createLinearGradient(mx, midY - 20, mx, midY + 20);
+        magGradRight.addColorStop(0, state.polarity === 1 ? '#f87171' : '#60a5fa');
+        magGradRight.addColorStop(1, state.polarity === 1 ? '#dc2626' : '#2563eb');
+        ctx.fillStyle = magGradRight;
+        ctx.fillRect(mx, midY - 20, 50, 40);
+        
+        ctx.shadowBlur = 0;
+
+        // Magnet Labels (With Twinkle)
+        ctx.textAlign = 'center';
+        ctx.font = twinkleMagLeft ? 'bold 22px Arial' : 'bold 18px Arial';
+        ctx.fillStyle = twinkleMagLeft ? `rgba(255, 255, 255, ${twinkleVal})` : '#fff';
+        ctx.shadowBlur = twinkleMagLeft ? 15 * twinkleVal : 0;
+        ctx.shadowColor = '#fff';
+        ctx.fillText(state.polarity === 1 ? 'S' : 'N', mx - 25, midY + (twinkleMagLeft ? 8 : 6));
+
+        ctx.font = twinkleMagRight ? 'bold 22px Arial' : 'bold 18px Arial';
+        ctx.fillStyle = twinkleMagRight ? `rgba(255, 255, 255, ${twinkleVal})` : '#fff';
+        ctx.shadowBlur = twinkleMagRight ? 15 * twinkleVal : 0;
+        ctx.shadowColor = '#fff';
+        ctx.fillText(state.polarity === 1 ? 'N' : 'S', mx + 25, midY + (twinkleMagRight ? 8 : 6));
+        ctx.shadowBlur = 0; 
+
+        // --- 6. Draw Front Coils & Current Arrows ---
+        for(let i = coilLeft; i <= coilRight; i += 20) {
+            ctx.strokeStyle = '#f59e0b'; 
+            ctx.shadowBlur = Math.abs(state.smoothEmf) > 0.5 ? 10 : 0;
+            ctx.shadowColor = '#fbbf24';
+            ctx.beginPath(); ctx.ellipse(i, midY, 15, 45, 0, -Math.PI/2, Math.PI/2); ctx.stroke();
+            ctx.shadowBlur = 0;
+
+            if (state.showCurrent && Math.abs(state.smoothEmf) > 0.2) {
+                ctx.fillStyle = '#fff';
+                ctx.beginPath();
+                let arrowX = i + 15;
+                if (state.smoothEmf < 0) { 
+                    ctx.moveTo(arrowX, midY - 8); ctx.lineTo(arrowX - 5, midY + 2); ctx.lineTo(arrowX + 5, midY + 2);
+                } else { 
+                    ctx.moveTo(arrowX, midY + 8); ctx.lineTo(arrowX - 5, midY - 2); ctx.lineTo(arrowX + 5, midY - 2);
+                }
+                ctx.fill();
+            }
+        }
+
+        // --- 7. Draw Induced Solenoid Poles ---
+        if (state.showCoilPoles && Math.abs(state.smoothEmf) > 0.1) {
+            const isLeftN = state.smoothEmf < 0;
+            ctx.textAlign = 'center';
+            const baseAlpha = Math.min(1, Math.abs(state.smoothEmf) / 2);
+            
+            ctx.font = (distLeft < distRight) ? 'bold 28px Arial' : 'bold 24px Arial';
+            ctx.globalAlpha = baseAlpha * (distLeft < distRight ? twinkleVal : 1);
+            ctx.shadowBlur = (distLeft < distRight) ? 20 * twinkleVal : 10;
+            ctx.fillStyle = isLeftN ? '#ef4444' : '#3b82f6';
+            ctx.shadowColor = isLeftN ? '#ef4444' : '#3b82f6';
+            ctx.fillText(isLeftN ? 'N' : 'S', coilLeft + 10, midY - 65);
+            
+            ctx.font = (distRight <= distLeft) ? 'bold 28px Arial' : 'bold 24px Arial';
+            ctx.globalAlpha = baseAlpha * (distRight <= distLeft ? twinkleVal : 1);
+            ctx.shadowBlur = (distRight <= distLeft) ? 20 * twinkleVal : 10;
+            ctx.fillStyle = isLeftN ? '#3b82f6' : '#ef4444';
+            ctx.shadowColor = isLeftN ? '#3b82f6' : '#ef4444';
+            ctx.fillText(isLeftN ? 'S' : 'N', coilRight - 10, midY - 65);
+            
+            ctx.shadowBlur = 0;
+            ctx.globalAlpha = 1.0;
+        }
+
+        // --- 8. Draw Magnetic Force Vector ---
+        if (Math.abs(state.smoothEmf) > 0.2 && Math.abs(state.magnet.v) > 0.1) {
+            const forceDir = state.magnet.v > 0 ? -1 : 1; 
+            const arrowLen = Math.min(120, Math.max(40, Math.abs(state.smoothEmf) * 15));
+            const startX = mx;
+            const startY = midY - 45; 
+            const endX = mx + forceDir * arrowLen;
+            const isApproaching = (mx < state.coilX && state.magnet.v > 0) || (mx > state.coilX && state.magnet.v < 0);
+            const actionText = isApproaching ? '排斥 (Repel)' : '吸引 (Attract)';
+
+            ctx.shadowBlur = 6; ctx.shadowColor = 'rgba(0,0,0,0.9)';
+            ctx.lineWidth = 4; ctx.strokeStyle = '#22c55e'; ctx.fillStyle = '#22c55e';
+            
+            ctx.beginPath(); ctx.moveTo(startX, startY); ctx.lineTo(endX, startY); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(endX, startY); ctx.lineTo(endX - forceDir * 12, startY - 6); ctx.lineTo(endX - forceDir * 12, startY + 6); ctx.fill();
+
+            ctx.font = 'bold 14px Arial'; ctx.textAlign = 'center'; ctx.fillStyle = '#4ade80';
+            ctx.fillText(`F磁 [${actionText}]`, startX + (forceDir * arrowLen / 2), startY - 12);
+            ctx.shadowBlur = 0;
+        }
+
+        requestAnimationFrame(draw);
+    }
+
+    draw();
+</script>
+</body>
+</html>
